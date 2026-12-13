@@ -44,7 +44,15 @@
   * 通过 `train_nnue.py` 多进程自对弈与混合对局采样，经自动 Texel 校准后用 PyTorch GPU 训练并导出轻量权重 `connect6/models/nnue_v1.npz`
   * 推理端仅依赖 NumPy（无需导入 PyTorch），兼顾深度算杀与更强的局面判断
 
+### policyab / policynnue
+
+* 在 `alphabetav10`（`policyab`）与 `nnue`（`policynnue`）搜索骨架上引入卷积策略网络引导浅层走法生成与排序（Policy-Guided Alpha-Beta）
+  * 策略网络（`connect6/policy_net.py`）仅以棋盘为输入，内部通过卷积精确计算各空点的纯己方/纯对方 m 子路特征，经 6 层 64 通道残差块与 KataGo 式全局池化输出落点分布
+  * 采用两阶段两子策略：先预测第一子分布，再对前 8 个候选批量推理第二子条件分布并按联合对数概率排序，仅作用于浅层（默认 `ply <= 2`）的平静与单威胁节点，完整保留原有精确威胁分析、DTSS 算杀与静态延伸
+  * 通过 `gen_policy_data.py` 与 `train_policy.py` 从 `alphabetav10`/`nnue` 教师对弈中蒸馏训练（3600 局 / 5.7 万局面，8 重对称增广），导出模型 `connect6/models/policy_v2.pt`
+  * 推理端支持 CUDA Graph 加速（单次约 1.3 ms）与按局面哈希缓存，无 PyTorch 或缺少权重时自动退化为原引擎；新增多进程换边评测脚本 `bench_parallel.py`
+
 ### 棋力大致排序
 
-* greedy < MCTS < alphabetav3 ≈ alphabeta ≈ DTSS < alphabetav10 ≈ nnue
-* 其中alphabeta之后的AI作者就很难战胜了，alphabetav10 与 nnue 对原有 AI 均有明显优势（多开局换边评测中 nnue 略占上风）
+* greedy < MCTS < alphabetav3 ≈ alphabeta ≈ DTSS < alphabetav10 ≈ policynnue ≈ nnue < policyab
+* 其中alphabeta之后的AI作者就很难战胜了，alphabetav10、nnue 与策略网络引导版本对原有 AI 均有明显优势；在 5s/步多开局换边双循环评测（440 盘）中，policyab 表现最佳（对 alphabetav10 约 +55 Elo，对 nnue 与 policynnue 亦占优），policynnue 受限于轻量 NNUE 的分布外估值误差与单节点开销，整体与 nnue / alphabetav10 接近
